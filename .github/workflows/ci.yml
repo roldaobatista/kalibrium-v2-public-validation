@@ -175,7 +175,7 @@ jobs:
       - run: npm audit --audit-level=high
       - run: composer global config --no-plugins allow-plugins.cyclonedx/cyclonedx-php-composer true
       - run: composer global require cyclonedx/cyclonedx-php-composer:^5 --no-interaction
-      - run: ~/.composer/vendor/bin/cyclonedx-php-composer --output-format XML --output-file sbom-php.xml
+      - run: composer CycloneDX:make-sbom --output-format XML --output-file sbom-php.xml
       - uses: actions/upload-artifact@v4
         with:
           name: sbom
