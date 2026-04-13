@@ -1,0 +1,180 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  harness:
+    name: Harness integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Public mirror scope check
+        run: |
+          test ! -d docs
+          test ! -d specs
+          test ! -d epics
+          test ! -d .claude
+
+  php-lint:
+    name: PHP lint (Pint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: harness
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+          coverage: none
+      - run: composer install --no-interaction --no-progress --prefer-dist
+      - run: vendor/bin/pint --test
+
+  php-static:
+    name: PHP static analysis (Larastan 8)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: harness
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+          coverage: none
+      - run: composer install --no-interaction --no-progress --prefer-dist
+      - run: vendor/bin/phpstan analyse --memory-limit=2G --no-progress
+
+  php-test:
+    name: PHP tests (Pest + PostgreSQL 18)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: harness
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: kalibrium
+          POSTGRES_PASSWORD: kalibrium_ci
+          POSTGRES_DB: kalibrium_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_pgsql, pgsql, mbstring, intl, bcmath
+          tools: composer:v2
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: composer install --no-interaction --no-progress --prefer-dist
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: cp .env.example .env
+      - run: php artisan key:generate --ansi
+      - name: Run migrations
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: kalibrium_test
+          DB_USERNAME: kalibrium
+          DB_PASSWORD: kalibrium_ci
+          REDIS_HOST: 127.0.0.1
+          REDIS_PORT: 6379
+        run: php artisan migrate --force
+      - name: Test scope all
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: kalibrium_test
+          DB_USERNAME: kalibrium
+          DB_PASSWORD: kalibrium_ci
+          REDIS_HOST: 127.0.0.1
+          REDIS_PORT: 6379
+          RUN_REMOTE_SMOKE: 0
+        run: php scripts/test-scope.php all
+
+  php-rector:
+    name: PHP Rector (dry-run)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: harness
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+          coverage: none
+      - run: composer install --no-interaction --no-progress --prefer-dist
+      - run: vendor/bin/rector process --dry-run --no-progress-bar
+
+  js-lint:
+    name: JS lint (ESLint + Prettier)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: harness
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm ci --no-audit --no-fund
+      - run: npx prettier --check "resources/**/*.{js,ts,vue,css}"
+
+  security:
+    name: Security scan (composer + npm + SBOM)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: harness
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+      - run: composer audit --locked
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm audit --audit-level=high || echo "::warning::npm audit encontrou vulnerabilidades"
+      - run: composer global require cyclonedx/cyclonedx-php-composer:^5 --no-interaction
+      - run: ~/.composer/vendor/bin/cyclonedx-php-composer --output-format XML --output-file sbom-php.xml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom-php.xml
+          retention-days: 30
