@@ -110,6 +110,7 @@ jobs:
           DB_DATABASE: kalibrium_test
           DB_USERNAME: kalibrium
           DB_PASSWORD: kalibrium_ci
+          DB_SSLMODE: disable
           REDIS_HOST: 127.0.0.1
           REDIS_PORT: 6379
         run: php artisan migrate --force
@@ -121,6 +122,7 @@ jobs:
           DB_DATABASE: kalibrium_test
           DB_USERNAME: kalibrium
           DB_PASSWORD: kalibrium_ci
+          DB_SSLMODE: disable
           REDIS_HOST: 127.0.0.1
           REDIS_PORT: 6379
           RUN_REMOTE_SMOKE: 0
@@ -170,7 +172,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - run: npm audit --audit-level=high || echo "::warning::npm audit encontrou vulnerabilidades"
+      - run: npm audit --audit-level=high
+      - run: composer global config --no-plugins allow-plugins.cyclonedx/cyclonedx-php-composer true
       - run: composer global require cyclonedx/cyclonedx-php-composer:^5 --no-interaction
       - run: ~/.composer/vendor/bin/cyclonedx-php-composer --output-format XML --output-file sbom-php.xml
       - uses: actions/upload-artifact@v4
