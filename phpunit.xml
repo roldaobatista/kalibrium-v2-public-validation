@@ -14,11 +14,17 @@
         <testsuite name="Slice003">
             <directory>tests/slice-003</directory>
         </testsuite>
+        <testsuite name="Slice004">
+            <directory>tests/slice-004</directory>
+        </testsuite>
         <testsuite name="Slice005">
             <directory>tests/slice-005</directory>
         </testsuite>
         <testsuite name="Slice006">
             <directory>tests/slice-006</directory>
+        </testsuite>
+        <testsuite name="Slice007">
+            <directory>tests/slice-007</directory>
         </testsuite>
     </testsuites>
     <source>

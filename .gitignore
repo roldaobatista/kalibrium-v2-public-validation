@@ -39,8 +39,7 @@ docs/audits/audit-*.md
 .claude/snapshots/
 
 # ---------- Laravel ----------
-/bootstrap/cache/*
-!/bootstrap/cache/.gitignore
+/bootstrap/cache/
 /public/hot
 /public/storage
 /storage/*.key
